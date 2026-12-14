@@ -10,6 +10,7 @@ const SIZES = {
   sm: "max-w-sm",
   md: "max-w-md",
   lg: "max-w-lg",
+  xl: "max-w-2xl",
 } as const;
 
 export interface DialogProps {
@@ -111,7 +112,7 @@ export const Dialog = ({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          "relative w-full rounded-panel bg-ui-surface p-5 shadow-dialog outline-none",
+          "relative max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-panel bg-ui-surface p-5 shadow-dialog outline-none",
           SIZES[size],
         )}
       >

@@ -3,6 +3,30 @@ import { firstArray, readPagination, type Pagination } from "./types";
 
 /* ── Orders ───────────────────────────────────────────────────────────── */
 
+/** One product line on an order. Name and price fields vary by endpoint, so all are optional. */
+export interface AdminOrderItem {
+  id: string;
+  productId?: string | null;
+  variantId?: string | null;
+  name?: string | null;
+  productName?: string | null;
+  title?: string | null;
+  product?: {
+    name?: string | null;
+    imageUrl?: string | null;
+    image?: string | { url?: string } | null;
+  } | null;
+  sku?: string | null;
+  quantity: number;
+  unitPrice?: number | string | null;
+  price?: number | string | null;
+  lineTotal?: number | string | null;
+  total?: number | string | null;
+  subtotal?: number | string | null;
+  imageUrl?: string | null;
+  image?: string | { url?: string } | null;
+}
+
 export interface AdminOrder {
   id?: number;
   uuid?: string;
@@ -19,7 +43,8 @@ export interface AdminOrder {
     provider?: string | null;
     transactionId?: string | null;
   } | null;
-  items?: Array<{ id: string; quantity: number }>;
+  items?: AdminOrderItem[];
+  orderItems?: AdminOrderItem[];
 }
 
 export const orderRef = (order: AdminOrder, length = 8) =>
@@ -43,6 +68,20 @@ export const fetchAdminOrders = async (params: {
   return {
     orders: firstArray<AdminOrder>(payload, ["orders", "allOrders", "data"]),
     pagination: readPagination(payload),
+  };
+};
+
+/**
+ * One full order, with the products the customer bought.
+ * The order service keeps this route behind auth but does not document it yet.
+ */
+export const fetchAdminOrder = async (id: string) => {
+  const { data } = await api.get(`/orders/orders/${encodeURIComponent(id)}`);
+  const payload = unwrap<Record<string, unknown>>(data);
+  const order = (payload.order ?? payload) as AdminOrder;
+  return {
+    ...order,
+    items: order.items ?? order.orderItems ?? [],
   };
 };
 

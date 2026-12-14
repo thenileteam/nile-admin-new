@@ -29,13 +29,13 @@ export interface SidebarProps {
 }
 
 const ITEM =
-  "group relative flex h-10 items-center gap-3 rounded-control px-3 text-sm font-medium transition-colors " +
+  "group relative flex h-10 items-center gap-3 rounded-card px-3 text-sm font-medium transition-all duration-150 " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent focus-visible:ring-offset-2 " +
   "focus-visible:ring-offset-ui-ink";
 
 /**
- * Ink sidebar. Grouped by task, one active item, 20px icons. From `lg` up it is
- * a fixed column; below that it is a drawer with an overlay.
+ * Floating ink sidebar. From `lg` up it hangs with a gap on all sides, rounded
+ * corners and a soft shadow. Below that it is a drawer with an overlay.
  */
 export const Sidebar = ({
   groups,
@@ -69,10 +69,10 @@ export const Sidebar = ({
       <aside
         id={id}
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex h-screen w-64 shrink-0 flex-col bg-ui-ink text-white",
-          "transition-transform duration-200 ease-out lg:static lg:z-auto lg:translate-x-0 lg:visible",
+          "fixed bottom-3 left-3 top-3 z-40 flex h-auto w-64 shrink-0 flex-col overflow-hidden rounded-panel bg-ui-ink text-white shadow-sidebar ring-1 ring-white/10",
+          "transition-transform duration-200 ease-out lg:static lg:z-auto lg:mx-3 lg:my-3 lg:translate-x-0 lg:visible",
           // Closed on small screens: off-canvas, and out of the tab order.
-          open ? "visible translate-x-0" : "invisible -translate-x-full",
+          open ? "visible translate-x-0" : "invisible -translate-x-[calc(100%+1rem)]",
         )}
       >
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/10 px-4">
@@ -101,7 +101,12 @@ export const Sidebar = ({
                       to={item.to}
                       end={item.end}
                       className={({ isActive }) =>
-                        cn(ITEM, isActive ? "bg-white/10 text-white" : "text-white/70 hover:bg-white/5 hover:text-white")
+                        cn(
+                          ITEM,
+                          isActive
+                            ? "bg-white/10 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                            : "text-white/70 hover:bg-white/5 hover:text-white",
+                        )
                       }
                     >
                       {({ isActive }) => (

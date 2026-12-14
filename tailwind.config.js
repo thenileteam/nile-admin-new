@@ -73,6 +73,7 @@ export default {
         panel: "0 1px 2px rgba(0, 4, 15, 0.04)",
         dialog: "0 12px 32px rgba(0, 4, 15, 0.18)",
         popover: "0 4px 16px rgba(0, 4, 15, 0.12)",
+        sidebar: "0 24px 48px -12px rgba(0, 4, 15, 0.35), 0 4px 12px rgba(0, 4, 15, 0.18)",
       },
     },
   },

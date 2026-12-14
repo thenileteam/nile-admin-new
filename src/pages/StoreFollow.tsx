@@ -14,10 +14,11 @@ import { listAuthEvents, listSessions, revokeSession } from "@/api/admins";
 import { errorMessage } from "@/api/client";
 import { fetchStoreActivity, fetchStoreFollow } from "@/api/merchants";
 import { UpgradePlanModal } from "./merchants/UpgradePlanModal";
-import { fetchAdminOrders, orderRef } from "@/api/ops";
+import { fetchAdminOrder, fetchAdminOrders, orderRef, type AdminOrder } from "@/api/ops";
 import { fetchAdminPayments } from "@/api/payments";
 import { approveSettlementBatch, fetchSettlementBatches } from "@/api/settlements";
 import { useAuth } from "@/auth/store";
+import { OrderProducts } from "@/components/OrderProducts";
 import * as DS from "@/components/primitives";
 import {
   Badge,
@@ -114,6 +115,7 @@ export const StoreFollow = () => {
   const [filter, setFilter] = useState<ActivityType | "all">("all");
   const [pages, setPages] = useState<Record<string, number>>({});
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState<AdminOrder | null>(null);
 
   // One page cursor per store+tab, so returning to a tab keeps your place.
   const pageFor = (name: Tab) => pages[`${storeId}:${name}`] ?? 1;
@@ -146,6 +148,14 @@ export const StoreFollow = () => {
     enabled: tab === "Orders",
     placeholderData: keepPreviousData,
   });
+
+  const selectedOrderId = selectedOrder?.uuid ?? selectedOrder?.id;
+  const selectedOrderDetail = useQuery({
+    queryKey: ["order-detail", selectedOrderId],
+    queryFn: () => fetchAdminOrder(String(selectedOrderId)),
+    enabled: Boolean(selectedOrder && selectedOrderId),
+  });
+  const openOrder: AdminOrder | null = selectedOrderDetail.data ?? selectedOrder;
 
   const payments = useQuery({
     queryKey: ["merchant-payments", storeId, pageFor("Payments")],
@@ -588,6 +598,7 @@ export const StoreFollow = () => {
                     { label: "Payment" },
                     { label: "Status" },
                     { label: "Placed" },
+                    { label: "", align: "right", srLabel: "Actions" },
                   ]}
                 >
                   {d.orders.map((order) => (
@@ -606,6 +617,11 @@ export const StoreFollow = () => {
                         <Badge tone={statusTone(order.status)}>{humanize(order.status)}</Badge>
                       </td>
                       <td className="td text-sm text-ink-600">{formatDateTime(order.createdAt)}</td>
+                      <td className="td text-right">
+                        <DS.Button variant="secondary" size="sm" onClick={() => setSelectedOrder(order)}>
+                          View
+                        </DS.Button>
+                      </td>
                     </tr>
                   ))}
                 </DataTable>
@@ -931,6 +947,40 @@ export const StoreFollow = () => {
           onClose={() => setUpgradeOpen(false)}
         />
       ) : null}
+
+      <DS.Dialog
+        open={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        title={openOrder ? `Order #${orderRef(openOrder)}` : "Order"}
+        description={openOrder ? `Store ${openOrder.storeId}` : undefined}
+        size="lg"
+      >
+        {openOrder ? (
+          <>
+            <dl className="grid gap-4 sm:grid-cols-2">
+              <Fact label="Order status"><DS.StatusChip status={openOrder.status} /></Fact>
+              <Fact label="Payment status"><DS.StatusChip status={openOrder.paymentStatus} /></Fact>
+              <Fact label="Customer">{[openOrder.customer?.firstName, openOrder.customer?.lastName].filter(Boolean).join(" ") || "Guest"}</Fact>
+              <Fact label="Customer email">{openOrder.customer?.email ?? "—"}</Fact>
+              <Fact label="Total">{formatMoney(openOrder.grandTotal, openOrder.currency ?? currency)}</Fact>
+              <Fact label="Placed">{formatDateTime(openOrder.createdAt)}</Fact>
+              <Fact label="Payment method">{openOrder.payment?.provider ?? "—"}</Fact>
+              <Fact label="Payment reference"><span className="font-mono text-xs">{openOrder.payment?.reference ?? "—"}</span></Fact>
+            </dl>
+            <OrderProducts order={openOrder} loading={selectedOrderDetail.isPending} />
+            {selectedOrderDetail.isError ? (
+              <p className="mt-4 border-t border-ui-border pt-3 text-xs text-ui-muted">
+                The full order could not be loaded. This shows the fields the order list returns.
+              </p>
+            ) : !openOrder.items?.length && !selectedOrderDetail.isPending ? (
+              <p className="mt-4 border-t border-ui-border pt-3 text-xs text-ui-muted">
+                This order has no product lines in the data the API returns. Ask the order service team for an
+                admin order detail endpoint if you need the products here.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+      </DS.Dialog>
     </div>
   );
 };

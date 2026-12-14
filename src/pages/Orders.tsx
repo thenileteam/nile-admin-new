@@ -3,7 +3,7 @@ import { Search } from "lucide-react";
 import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { errorMessage } from "@/api/client";
-import { fetchAdminOrders, orderRef, type AdminOrder } from "@/api/ops";
+import { fetchAdminOrder, fetchAdminOrders, orderRef, type AdminOrder } from "@/api/ops";
 import { fetchAdminPayments, PAYMENT_METHODS, PAYMENT_STATUSES, type AdminPayment } from "@/api/payments";
 import {
   Button,
@@ -26,6 +26,7 @@ import {
   TableRow,
   TableSkeleton,
 } from "@/components/primitives";
+import { OrderProducts } from "@/components/OrderProducts";
 import { cn } from "@/lib/cn";
 import { formatDateTime, formatMoney } from "@/lib/format";
 
@@ -58,6 +59,23 @@ const humanize = (value: string) =>
 const startOfDay = (day: string) =>
   day ? new Date(`${day}T00:00:00.000`).toISOString() : undefined;
 const endOfDay = (day: string) => (day ? new Date(`${day}T23:59:59.999`).toISOString() : undefined);
+
+const customerName = (order: AdminOrder) =>
+  [order.customer?.firstName, order.customer?.lastName].filter(Boolean).join(" ") || order.customer?.email || "Guest";
+
+/** Page total, with the lines for the pages before this one. */
+const resultSummary = (pagination: { total?: number; totalPages?: number; currentPage?: number } | null | undefined, rows: { grandTotal: number; currency?: string }[], label: string) => {
+  const pageTotal = rows.reduce((sum, row) => sum + Number(row.grandTotal ?? 0), 0);
+  const currency = rows[0]?.currency ?? "NGN";
+  const total = pagination?.total;
+  const pages = pagination?.totalPages;
+  const current = pagination?.currentPage ?? 1;
+  const before = (current - 1) * PAGE_SIZE;
+  const part = total !== undefined && pages !== undefined && rows.length > 0
+    ? ` Showing ${before + 1}–${Math.min(before + rows.length, total)} of ${total} · page ${current} of ${pages}`
+    : "";
+  return `${label} on this page: ${formatMoney(pageTotal, currency)}.${part}`;
+};
 
 /* -------------------------------------------------------------------------- */
 /* Small parts                                                                */
@@ -119,6 +137,13 @@ export const Orders = () => {
 
   const [order, setOrder] = useState<AdminOrder | null>(null);
   const [payment, setPayment] = useState<AdminPayment | null>(null);
+  const requestedOrder = searchParams.get("order") ?? "";
+
+  const paymentOrderDetail = useQuery({
+    queryKey: ["order-detail", payment?.orderId],
+    queryFn: () => fetchAdminOrder(String(payment?.orderId)),
+    enabled: Boolean(payment),
+  });
 
   const setParams = (changes: Record<string, string | null>) => {
     setSearchParams(
@@ -128,7 +153,8 @@ export const Orders = () => {
           if (!value) next.delete(key);
           else next.set(key, value);
         }
-        if (!("page" in changes)) next.delete("page");
+        const resetsPage = Object.keys(changes).some((key) => key !== "order");
+        if (resetsPage && !("page" in changes)) next.delete("page");
         return next;
       },
       { replace: true },
@@ -192,6 +218,38 @@ export const Orders = () => {
 
   const orderRows = orders.data?.orders ?? [];
   const paymentRows = paid.data?.payments ?? [];
+  const ordersPageTotal = resultSummary(orders.data?.pagination, orderRows, "Orders total");
+  const paidPageTotal = resultSummary(
+    paid.data?.pagination,
+    paymentRows.map((row) => ({ grandTotal: row.order.grandTotal, currency: row.order.currency })),
+    "Paid orders total",
+  );
+
+  // A link can open one order (`?order=<id>`). The row comes from the list when it is on this page.
+  const linkedOrder = requestedOrder
+    ? orderRows.find((row) => String(row.uuid ?? row.id) === requestedOrder) ?? null
+    : null;
+  const openOrderRow = order ?? linkedOrder;
+
+  // The list row has no product names. Fetch the full order when one opens.
+  const orderDetail = useQuery({
+    queryKey: ["order-detail", openOrderRow?.uuid ?? openOrderRow?.id ?? requestedOrder],
+    queryFn: () => fetchAdminOrder(String(openOrderRow?.uuid ?? openOrderRow?.id ?? requestedOrder)),
+    enabled: Boolean(openOrderRow || requestedOrder),
+  });
+
+  // Prefer the fetched order. Fall back to the list row if the call fails.
+  const openOrder: AdminOrder | null = orderDetail.data ?? openOrderRow;
+
+  const closeOrder = () => {
+    setOrder(null);
+    if (requestedOrder) setParams({ order: null });
+  };
+
+  const openOrderByRow = (row: AdminOrder) => {
+    setOrder(row);
+    setParams({ order: String(row.uuid ?? row.id) });
+  };
 
   return (
     <div className="space-y-4 pb-8">
@@ -308,9 +366,12 @@ export const Orders = () => {
         ) : null}
       </Card>
 
-      <Card>
+      <Card className="overflow-hidden">
         {tab === "orders" ? (
           <>
+            <p className="border-b border-ui-border px-4 py-3 text-xs text-ui-muted" aria-live="polite">
+              {orders.data ? ordersPageTotal : "Loading orders…"}
+            </p>
             {orders.isPending ? (
               <TableSkeleton rows={8} cols={7} />
             ) : orders.isError ? (
@@ -359,7 +420,14 @@ export const Orders = () => {
                     {orderRows.map((row) => (
                       <TableRow key={row.uuid ?? String(row.id)}>
                         <TableCell mono>
-                          <span className="font-medium text-ui-text">#{orderRef(row)}</span>
+                          <button
+                            type="button"
+                            onClick={() => openOrderByRow(row)}
+                            aria-label={`View order ${orderRef(row)}`}
+                            className="rounded-control font-medium text-ui-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+                          >
+                            #{orderRef(row)}
+                          </button>
                         </TableCell>
                         <TableCell>
                           <Link
@@ -370,9 +438,8 @@ export const Orders = () => {
                           </Link>
                         </TableCell>
                         <TableCell className="max-w-56 truncate">
-                          {[row.customer?.firstName, row.customer?.lastName].filter(Boolean).join(" ") ||
-                            row.customer?.email ||
-                            "Guest"}
+                          <span className="block truncate">{customerName(row)}</span>
+                          {row.customer?.email ? <span className="block truncate text-xs text-ui-muted">{row.customer.email}</span> : null}
                         </TableCell>
                         <TableCell align="right">{formatMoney(row.grandTotal, row.currency ?? "NGN")}</TableCell>
                         <TableCell>
@@ -385,7 +452,7 @@ export const Orders = () => {
                           {formatDateTime(row.createdAt)}
                         </TableCell>
                         <TableCell align="right">
-                          <Button variant="secondary" size="sm" onClick={() => setOrder(row)}>
+                          <Button variant="secondary" size="sm" onClick={() => openOrderByRow(row)} aria-label={`View order ${orderRef(row)}`}>
                             View
                           </Button>
                         </TableCell>
@@ -409,6 +476,9 @@ export const Orders = () => {
           </>
         ) : (
           <>
+            <p className="border-b border-ui-border px-4 py-3 text-xs text-ui-muted" aria-live="polite">
+              {paid.data ? paidPageTotal : "Loading paid orders…"}
+            </p>
             {paid.isPending ? (
               <TableSkeleton rows={8} cols={7} />
             ) : paid.isError ? (
@@ -497,57 +567,61 @@ export const Orders = () => {
         )}
       </Card>
 
-      {/* Order detail. Built from the list row: the API has no documented admin detail route yet. */}
+      {/* Order detail. The full order fetch adds the products; the list row is the fallback. */}
       <Dialog
-        open={Boolean(order)}
-        onClose={() => setOrder(null)}
-        title={order ? `Order #${orderRef(order)}` : "Order"}
-        description={order ? `Store ${order.storeId}` : undefined}
-        size="lg"
+        open={Boolean(openOrderRow || requestedOrder)}
+        onClose={closeOrder}
+        title={openOrder ? `Order #${orderRef(openOrder)}` : "Order"}
+        description={openOrder ? `Store ${openOrder.storeId}` : undefined}
+        size="xl"
       >
-        {order ? (
+        {openOrder ? (
           <>
-            <dl className="grid gap-4 sm:grid-cols-2">
+            <dl className="grid gap-4 rounded-card border border-ui-border bg-ui-bg p-4 sm:grid-cols-2">
               <Def label="Order status">
-                <StatusChip status={order.status} />
+                <StatusChip status={openOrder.status} />
               </Def>
               <Def label="Payment status">
-                <StatusChip status={order.paymentStatus} />
+                <StatusChip status={openOrder.paymentStatus} />
               </Def>
-              <Def label="Customer">
-                {[order.customer?.firstName, order.customer?.lastName].filter(Boolean).join(" ") || "Guest"}
-              </Def>
-              <Def label="Customer email">{order.customer?.email ?? "—"}</Def>
-              <Def label="Total">{formatMoney(order.grandTotal, order.currency ?? "NGN")}</Def>
-              <Def label="Placed">{formatDateTime(order.createdAt)}</Def>
+              <Def label="Customer">{customerName(openOrder)}</Def>
+              <Def label="Customer email">{openOrder.customer?.email ?? "—"}</Def>
+              <Def label="Total">{formatMoney(openOrder.grandTotal, openOrder.currency ?? "NGN")}</Def>
+              <Def label="Placed">{formatDateTime(openOrder.createdAt)}</Def>
               <Def label="Items">
-                {order.items?.length
-                  ? `${order.items.length} lines, ${order.items.reduce((sum, item) => sum + Number(item.quantity ?? 0), 0)} units`
+                {openOrder.items?.length
+                  ? `${openOrder.items.length} lines, ${openOrder.items.reduce((sum, item) => sum + Number(item.quantity ?? 0), 0)} units`
                   : "—"}
               </Def>
-              <Def label="Payment method">{order.payment?.provider ?? "—"}</Def>
+              <Def label="Payment method">{openOrder.payment?.provider ?? "—"}</Def>
               <Def label="Payment reference" mono>
-                {order.payment?.reference ?? "—"}
+                {openOrder.payment?.reference ?? "—"}
               </Def>
               <Def label="Transaction id" mono>
-                {order.payment?.transactionId ?? "—"}
+                {openOrder.payment?.transactionId ?? "—"}
               </Def>
               <Def label="Store">
                 <Link
-                  to={`/merchants/${order.storeId}`}
+                  to={`/merchants/${openOrder.storeId}`}
                   className="rounded-control text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
                 >
                   Open merchant page
                 </Link>
               </Def>
               <Def label="Order id" mono>
-                {order.uuid ?? String(order.id ?? "—")}
+                {openOrder.uuid ?? String(openOrder.id ?? "—")}
               </Def>
             </dl>
-            <p className="mt-4 border-t border-ui-border pt-3 text-xs text-ui-muted">
-              This shows the fields the order list returns. Line items and the delivery address need an admin
-              order detail endpoint.
-            </p>
+            <OrderProducts order={openOrder} loading={orderDetail.isPending} />
+            {orderDetail.isError ? (
+              <p className="mt-4 border-t border-ui-border pt-3 text-xs text-ui-muted">
+                The full order could not be loaded. This shows the fields the order list returns.
+              </p>
+            ) : !openOrder.items?.length && !orderDetail.isPending ? (
+              <p className="mt-4 border-t border-ui-border pt-3 text-xs text-ui-muted">
+                This order has no product lines in the data the API returns. Ask the order service team for an admin order detail endpoint if you need the products here.
+              </p>
+            ) : null}
           </>
         ) : null}
       </Dialog>
@@ -557,36 +631,46 @@ export const Orders = () => {
         onClose={() => setPayment(null)}
         title="Payment"
         description={payment ? `Order #${payment.orderId}` : undefined}
-        size="lg"
+        size="xl"
       >
         {payment ? (
-          <dl className="grid gap-4 sm:grid-cols-2">
-            <Def label="Reference" mono>
-              {payment.reference ?? payment.transactionId ?? "—"}
-            </Def>
-            <Def label="Status">
-              <StatusChip status={payment.status} />
-            </Def>
-            <Def label="Method">{payment.provider ?? payment.method}</Def>
-            <Def label="Amount">{formatMoney(payment.order.grandTotal, payment.order.currency)}</Def>
-            <Def label="Customer">{payment.order.customer?.email ?? payment.order.customer?.name ?? "Guest"}</Def>
-            <Def label="Store">
-              <Link
-                to={`/merchants/${payment.order.storeId}`}
-                className="rounded-control text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
-              >
-                {payment.order.storeId.slice(0, 12)}
-              </Link>
-            </Def>
-            <Def label="Paid at">{payment.paidAt ? formatDateTime(payment.paidAt) : "—"}</Def>
-            <Def label="Verified at">{payment.verifiedAt ? formatDateTime(payment.verifiedAt) : "—"}</Def>
-            <Def label="Settlement">
-              {payment.order.settlementBatch
-                ? `${humanize(payment.order.settlementBatch.status)} · ${payment.order.settlementBatch.id.slice(0, 10)}`
-                : payment.order.settlementStatus}
-            </Def>
-            <Def label="Failure reason">{payment.failureReason ?? "—"}</Def>
-          </dl>
+          <>
+            <dl className="grid gap-4 rounded-card border border-ui-border bg-ui-bg p-4 sm:grid-cols-2">
+              <Def label="Reference" mono>
+                {payment.reference ?? payment.transactionId ?? "—"}
+              </Def>
+              <Def label="Status">
+                <StatusChip status={payment.status} />
+              </Def>
+              <Def label="Method">{payment.provider ?? payment.method}</Def>
+              <Def label="Amount">{formatMoney(payment.order.grandTotal, payment.order.currency)}</Def>
+              <Def label="Customer">{payment.order.customer?.email ?? payment.order.customer?.name ?? "Guest"}</Def>
+              <Def label="Store">
+                <Link
+                  to={`/merchants/${payment.order.storeId}`}
+                  className="rounded-control text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+                >
+                  {payment.order.storeId.slice(0, 12)}
+                </Link>
+              </Def>
+              <Def label="Paid at">{payment.paidAt ? formatDateTime(payment.paidAt) : "—"}</Def>
+              <Def label="Verified at">{payment.verifiedAt ? formatDateTime(payment.verifiedAt) : "—"}</Def>
+              <Def label="Settlement">
+                {payment.order.settlementBatch
+                  ? `${humanize(payment.order.settlementBatch.status)} · ${payment.order.settlementBatch.id.slice(0, 10)}`
+                  : payment.order.settlementStatus}
+              </Def>
+              <Def label="Failure reason">{payment.failureReason ?? "—"}</Def>
+            </dl>
+            {paymentOrderDetail.data ? (
+              <OrderProducts order={paymentOrderDetail.data} loading={paymentOrderDetail.isPending} />
+            ) : paymentOrderDetail.isPending ? (
+              <div className="mt-6 border-t border-ui-border pt-4" aria-busy="true">
+                <p className="text-sm font-medium text-ui-text">Products ordered</p>
+                <TableSkeleton rows={2} cols={4} />
+              </div>
+            ) : null}
+          </>
         ) : null}
       </Dialog>
     </div>
