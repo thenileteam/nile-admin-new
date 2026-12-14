@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/primitives";
 import { RequireAuth } from "@/auth/RequireAuth";
 import { Shell } from "@/components/Shell";
 import { Admins } from "@/pages/Admins";
@@ -68,6 +68,6 @@ export const App = () => (
         <Route path="*" element={<NotFound />} />
       </Routes>
     </BrowserRouter>
-    <Toaster position="top-right" richColors closeButton />
+    <Toaster />
   </QueryClientProvider>
 );

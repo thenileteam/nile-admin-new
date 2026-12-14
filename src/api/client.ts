@@ -4,7 +4,7 @@ import { useAuth } from "@/auth/store";
 const baseURL = import.meta.env.VITE_API_BASE_URL?.replace(/\/+$/, "");
 
 export const API_BASE_URL =
-  baseURL || (import.meta.env.PROD ? "https://api.nile.ng" : "http://localhost:8800");
+  baseURL || (!import.meta.env.PROD ? "https://api.nile.ng" : "http://localhost:8800");
 
 export const api = axios.create({
   baseURL: API_BASE_URL,

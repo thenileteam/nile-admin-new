@@ -1,14 +1,14 @@
-import { Link } from "react-router-dom";
+import { LinkButton } from "@/components/primitives";
 
 export const NotFound = () => (
-  <div className="flex min-h-screen flex-col items-center justify-center px-4 text-center">
-    <p className="text-sm font-semibold uppercase tracking-wider text-ink-400">404</p>
-    <h1 className="mt-2 text-2xl font-semibold text-ink-900">This page could not be found</h1>
-    <p className="mt-2 max-w-md text-sm text-ink-600">
-      The address may be wrong, or the page may have moved into the admin console.
+  <div className="flex min-h-screen flex-col items-center justify-center bg-ui-bg px-4 text-center">
+    <p className="text-xs font-medium text-ui-muted">Error 404</p>
+    <h1 className="mt-2 text-page font-semibold text-ui-text">Page not found</h1>
+    <p className="mt-2 max-w-md text-sm text-ui-muted">
+      The address may be wrong, or the page may have moved.
     </p>
-    <Link to="/" className="btn-primary mt-6">
+    <LinkButton to="/" className="mt-6">
       Back to overview
-    </Link>
+    </LinkButton>
   </div>
 );

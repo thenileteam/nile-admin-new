@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { toast } from "sonner";
 import { signIn } from "@/api/auth";
 import { errorMessage } from "@/api/client";
 import { useAuth } from "@/auth/store";
-import { Button, Field, Input, PasswordInput } from "@/components/ui";
+import { Banner, Button, Field, Input, PasswordInput, toast } from "@/components/primitives";
 
 interface LocationState {
   from?: string;
@@ -48,16 +47,19 @@ export const SignIn = () => {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-brand-50 to-[#f5f8f5] px-4 py-12">
+    <div className="flex min-h-screen items-center justify-center bg-ui-bg px-4 py-12">
       <div className="w-full max-w-sm">
-        <div className="mb-8 text-center">
-          <img src="/nile_logo.png" alt="Nile" className="mx-auto h-12 w-auto" />
-          <p className="mt-4 text-sm font-medium text-brand-700">Admin console</p>
-          <p className="mt-1 text-sm text-ink-600">Sign in with your admin account.</p>
+        <div className="mb-6 flex flex-col items-center text-center">
+          <img src="/nile_logo.png" alt="Nile" className="h-10 w-auto" />
+          <h1 className="mt-4 text-page font-semibold text-ui-text">Sign in</h1>
+          <p className="mt-1 text-sm text-ui-muted">Use your admin account to open the console.</p>
         </div>
 
-        <form onSubmit={submit} className="card space-y-4 p-6">
-          <Field label="Email">
+        <form
+          onSubmit={submit}
+          className="flex flex-col gap-4 rounded-panel border border-ui-border bg-ui-surface p-6 shadow-panel"
+        >
+          <Field label="Email" required>
             <Input
               type="email"
               autoComplete="username"
@@ -68,28 +70,28 @@ export const SignIn = () => {
             />
           </Field>
 
-          <Field label="Password">
+          <Field label="Password" required>
             <PasswordInput
               autoComplete="current-password"
               required
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder="••••••••"
+              placeholder="Your password"
             />
           </Field>
 
           {error ? (
-            <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+            <Banner tone="danger" role="alert">
               {error}
-            </p>
+            </Banner>
           ) : null}
 
           <Button type="submit" className="w-full" loading={submitting} disabled={!email || !password}>
             Sign in
           </Button>
 
-          <p className="text-center text-xs text-ink-400">
-            Sessions expire after 10 days. You will be signed out after 30 minutes of inactivity.
+          <p className="text-center text-xs text-ui-muted">
+            Sessions end after 10 days. You are signed out after 30 minutes without activity.
           </p>
         </form>
       </div>

@@ -1,32 +1,93 @@
-import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
-import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router-dom";
+import type { ReactNode } from "react";
 import { errorMessage } from "@/api/client";
-import { fetchAdminPayment, fetchAdminPayments } from "@/api/payments";
-import { Badge, Button, Card, EmptyState, ErrorState, PageHeader, Pagination, Select, Spinner, statusTone } from "@/components/ui";
+import { fetchAdminPayment, fetchAdminPayments, PAYMENT_METHODS, PAYMENT_STATUSES } from "@/api/payments";
+import {
+  Button,
+  Card,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Field,
+  Input,
+  PageHeader,
+  Pagination,
+  SearchInput,
+  Select,
+  SkeletonText,
+  StatusChip,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TableSkeleton,
+} from "@/components/primitives";
+import { cn } from "@/lib/cn";
 import { formatDateTime, formatMoney } from "@/lib/format";
+import { statusLabel } from "@/lib/status";
 
-const STATUSES = ["", "PAID", "PENDING_PAYMENT", "FAILED", "REFUNDED", "PARTIALLY_REFUNDED", "AUTHORIZED", "VOIDED"];
+const PAGE_SIZE = 25;
+
+const startOfDay = (day: string) => (day ? new Date(`${day}T00:00:00.000`).toISOString() : undefined);
+const endOfDay = (day: string) => (day ? new Date(`${day}T23:59:59.999`).toISOString() : undefined);
+
+const Def = ({ label, children, mono }: { label: string; children: ReactNode; mono?: boolean }) => (
+  <div className="min-w-0">
+    <dt className="text-xs text-ui-muted">{label}</dt>
+    <dd className={cn("mt-0.5 break-words text-sm text-ui-text", mono && "break-all font-mono text-xs")}>
+      {children}
+    </dd>
+  </div>
+);
 
 export const Payments = () => {
-  const [page, setPage] = useState(1);
-  const [storeId, setStoreId] = useState("");
-  const [status, setStatus] = useState("");
-  const [provider, setProvider] = useState("");
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const q = searchParams.get("q") ?? "";
+  const store = searchParams.get("store") ?? "";
+  const method = searchParams.get("method") ?? "";
+  const status = searchParams.get("status") ?? "";
+  const from = searchParams.get("from") ?? "";
+  const to = searchParams.get("to") ?? "";
+  const page = Math.max(1, Number(searchParams.get("page") ?? 1) || 1);
+
+  // The id lives in the URL so a traced payment can be shared or reloaded.
+  const selected = searchParams.get("payment");
+
+  function setParams(changes: Record<string, string | null>) {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        for (const [key, value] of Object.entries(changes)) {
+          if (!value) next.delete(key);
+          else next.set(key, value);
+        }
+        if (!("page" in changes)) next.delete("page");
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  const setSelected = (id: string | null) => setParams({ payment: id });
 
   const query = useQuery({
-    queryKey: ["payments", page, storeId, status, provider, search],
+    queryKey: ["payments", page, q, store, method, status, from, to],
     queryFn: () =>
       fetchAdminPayments({
         page,
-        limit: 25,
-        storeId: storeId.trim() || undefined,
+        limit: PAGE_SIZE,
+        search: q || undefined,
+        storeId: store || undefined,
+        provider: method || undefined,
         status: status || undefined,
-        provider: provider.trim() || undefined,
-        search: search.trim() || undefined,
+        startDate: startOfDay(from),
+        endDate: endOfDay(to),
       }),
+    placeholderData: keepPreviousData,
   });
 
   const detail = useQuery({
@@ -36,55 +97,254 @@ export const Payments = () => {
   });
 
   const payments = query.data?.payments ?? [];
+  const hasFilters = Boolean(q || store || method || status || from || to);
+
+  const clearFilters = () => {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams();
+        const keep = previous.get("payment");
+        if (keep) next.set("payment", keep);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
   return (
-    <div>
-      <PageHeader title="Payments" description="Search by gateway reference, order, customer or store, and trace the settlement." />
-      <Card className="mb-4 p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative min-w-64 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-            <input className="input pl-9" placeholder="Reference, transaction, order id, customer" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+    <div className="space-y-4 pb-8">
+      <PageHeader
+        title="Payments"
+        description="Every payment attempt. Search by reference or order, filter by method and date, then open one to trace its settlement."
+      />
+
+      <Card className="p-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          <Field label="Search" className="xl:col-span-2">
+            <SearchInput
+              label="Search payments"
+              placeholder="Reference, transaction, order or customer"
+              value={q}
+              onCommit={(next) => setParams({ q: next || null })}
+            />
+          </Field>
+
+          <Field label="Store id">
+            <SearchInput
+              label="Filter by store id"
+              placeholder="Any store"
+              value={store}
+              onCommit={(next) => setParams({ store: next || null })}
+            />
+          </Field>
+
+          <Field label="Method">
+            <Select value={method} onChange={(event) => setParams({ method: event.target.value || null })}>
+              <option value="">Any method</option>
+              {PAYMENT_METHODS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field label="Status">
+            <Select value={status} onChange={(event) => setParams({ status: event.target.value || null })}>
+              <option value="">Any status</option>
+              {PAYMENT_STATUSES.map((value) => (
+                <option key={value} value={value}>
+                  {statusLabel(value)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="From">
+              <Input
+                type="date"
+                value={from}
+                max={to || undefined}
+                onChange={(event) => setParams({ from: event.target.value || null })}
+              />
+            </Field>
+            <Field label="Until">
+              <Input
+                type="date"
+                value={to}
+                min={from || undefined}
+                onChange={(event) => setParams({ to: event.target.value || null })}
+              />
+            </Field>
           </div>
-          <input className="input w-56" placeholder="Store id" value={storeId} onChange={(event) => { setStoreId(event.target.value); setPage(1); }} />
-          <input className="input w-40" placeholder="Provider" value={provider} onChange={(event) => { setProvider(event.target.value); setPage(1); }} />
-          <Select className="w-44" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
-            {STATUSES.map((option) => <option key={option} value={option}>{option ? option.replaceAll("_", " ") : "Any status"}</option>)}
-          </Select>
+        </div>
+
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-ui-border pt-3">
+          <p className="text-xs text-ui-muted">
+            {query.data?.pagination
+              ? `${query.data.pagination.total?.toLocaleString() ?? "—"} payments match these filters.`
+              : "Filters apply to the whole list."}
+          </p>
+          <Button variant="ghost" size="sm" disabled={!hasFilters} onClick={clearFilters}>
+            Clear filters
+          </Button>
         </div>
       </Card>
 
-      <Card className="overflow-hidden">
-        {query.isPending ? <Spinner /> : query.isError ? <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} /> : payments.length === 0 ? <EmptyState title="No payments matched" description="Try a reference, order id or clear the filters." /> : (
-          <div className="overflow-x-auto"><table className="min-w-full"><thead className="bg-ink-50"><tr><th className="th">Reference</th><th className="th">Order</th><th className="th">Store</th><th className="th">Provider</th><th className="th">Status</th><th className="th">Amount</th><th className="th">Created</th><th className="th" /></tr></thead><tbody className="divide-y divide-ink-100">{payments.map((payment) => (<tr key={payment.id} className="hover:bg-ink-50/60"><td className="td font-mono text-xs">{payment.reference ?? payment.transactionId ?? payment.externalTransactionReference ?? payment.id.slice(0, 10)}</td><td className="td">#{payment.orderId}</td><td className="td font-mono text-xs text-ink-600">{payment.order.storeId.slice(0, 12)}</td><td className="td text-sm">{payment.provider ?? payment.method}</td><td className="td"><Badge tone={statusTone(payment.status)}>{payment.status.replaceAll("_", " ")}</Badge></td><td className="td">{formatMoney(payment.order.grandTotal, payment.order.currency)}</td><td className="td text-sm">{formatDateTime(payment.order.createdAt)}</td><td className="td text-right"><Button variant="secondary" onClick={() => setSelected(payment.id)}>Inspect</Button></td></tr>))}</tbody></table></div>
+      <Card>
+        {query.isPending ? (
+          <TableSkeleton rows={8} cols={7} />
+        ) : query.isError ? (
+          <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
+        ) : payments.length === 0 ? (
+          <EmptyState
+            title={hasFilters ? "No payments matched" : "No payments yet"}
+            description={
+              hasFilters
+                ? "Try another reference, a wider date range, or clear a filter."
+                : "Payments appear here when a customer pays for an order."
+            }
+            action={
+              hasFilters ? (
+                <Button variant="secondary" size="sm" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className={cn("transition-opacity", query.isPlaceholderData && "opacity-60")}>
+            <Table minWidth="980px">
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>Reference</TableHeaderCell>
+                  <TableHeaderCell>Order</TableHeaderCell>
+                  <TableHeaderCell>Store</TableHeaderCell>
+                  <TableHeaderCell>Method</TableHeaderCell>
+                  <TableHeaderCell>Status</TableHeaderCell>
+                  <TableHeaderCell align="right">Amount</TableHeaderCell>
+                  <TableHeaderCell>Paid</TableHeaderCell>
+                  <TableHeaderCell align="right">
+                    <span className="sr-only">Actions</span>
+                  </TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {payments.map((payment) => (
+                  <TableRow key={payment.id}>
+                    <TableCell mono>
+                      {payment.reference ?? payment.transactionId ?? payment.externalTransactionReference ?? "—"}
+                    </TableCell>
+                    <TableCell>#{payment.orderId}</TableCell>
+                    <TableCell>
+                      <Link
+                        to={`/merchants/${payment.order.storeId}`}
+                        className="rounded-control font-mono text-xs text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+                      >
+                        {payment.order.storeId.slice(0, 10)}
+                      </Link>
+                    </TableCell>
+                    <TableCell>{payment.provider ?? payment.method}</TableCell>
+                    <TableCell>
+                      <StatusChip status={payment.status} />
+                    </TableCell>
+                    <TableCell align="right">
+                      {formatMoney(payment.order.grandTotal, payment.order.currency)}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-sm text-ui-muted">
+                      {formatDateTime(payment.paidAt ?? payment.order.createdAt)}
+                    </TableCell>
+                    <TableCell align="right">
+                      <Button variant="secondary" size="sm" onClick={() => setSelected(payment.id)}>
+                        View
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         )}
-        {query.data?.pagination ? <Pagination page={query.data.pagination.currentPage} totalPages={query.data.pagination.totalPages} total={query.data.pagination.total} onChange={setPage} /> : null}
+
+        {query.data?.pagination && payments.length > 0 ? (
+          <Pagination
+            label="Payments"
+            page={query.data.pagination.currentPage}
+            totalPages={query.data.pagination.totalPages}
+            total={query.data.pagination.total}
+            limit={PAGE_SIZE}
+            onChange={(next) => setParams({ page: String(next) })}
+          />
+        ) : null}
       </Card>
 
-      {selected ? (
-        <Card className="mt-4 p-5">
-          <div className="flex items-start justify-between gap-3"><h2 className="text-sm font-semibold text-ink-900">Payment detail</h2><Button variant="ghost" onClick={() => setSelected(null)}>Close</Button></div>
-          {detail.isPending ? <Spinner /> : detail.isError ? <ErrorState message={errorMessage(detail.error)} onRetry={() => void detail.refetch()} /> : detail.data ? (
-            <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-              <Detail label="Reference" value={detail.data.reference ?? "—"} mono />
-              <Detail label="Provider" value={detail.data.provider ?? detail.data.method} />
-              <Detail label="Status" value={detail.data.status} />
-              <Detail label="Amount" value={formatMoney(detail.data.order.grandTotal, detail.data.order.currency)} />
-              <Detail label="Order" value={`#${detail.data.orderId}`} />
-              <Detail label="Customer" value={detail.data.order.customer?.email ?? "Guest"} />
-              <Detail label="Paid at" value={detail.data.paidAt ? formatDateTime(detail.data.paidAt) : "—"} />
-              <Detail label="Verified at" value={detail.data.verifiedAt ? formatDateTime(detail.data.verifiedAt) : "—"} />
-              <Detail label="Verification attempts" value={String(detail.data.verificationAttemptCount ?? 0)} />
-              <Detail label="Settlement" value={detail.data.order.settlementBatch ? `${detail.data.order.settlementBatch.status} · ${detail.data.order.settlementBatch.id.slice(0, 10)}` : detail.data.order.settlementStatus} />
-              <Detail label="Failure" value={detail.data.failureReason ?? "—"} />
-              <Detail label="Store" value={detail.data.order.storeId} mono />
-            </div>
-          ) : <EmptyState title="Payment not found" />}
-        </Card>
-      ) : null}
+      <Dialog
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title="Payment"
+        description={detail.data ? `Order #${detail.data.orderId}` : undefined}
+        size="lg"
+      >
+        {detail.isPending ? (
+          <SkeletonText lines={6} />
+        ) : detail.isError ? (
+          <ErrorState message={errorMessage(detail.error)} onRetry={() => void detail.refetch()} />
+        ) : detail.data ? (
+          <dl className="grid gap-4 sm:grid-cols-2">
+            <Def label="Status">
+              <StatusChip status={detail.data.status} />
+            </Def>
+            <Def label="Amount">
+              {formatMoney(detail.data.order.grandTotal, detail.data.order.currency)}
+            </Def>
+            <Def label="Reference" mono>
+              {detail.data.reference ?? "—"}
+            </Def>
+            <Def label="Transaction id" mono>
+              {detail.data.transactionId ?? detail.data.externalTransactionReference ?? "—"}
+            </Def>
+            <Def label="Method">{detail.data.provider ?? detail.data.method}</Def>
+            <Def label="Order">#{detail.data.orderId}</Def>
+            <Def label="Store">
+              <Link
+                to={`/merchants/${detail.data.order.storeId}`}
+                className="rounded-control text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+              >
+                Open merchant page
+              </Link>
+            </Def>
+            <Def label="Customer">
+              {detail.data.order.customer?.email ?? detail.data.order.customer?.name ?? "Guest"}
+            </Def>
+            <Def label="Paid at">{detail.data.paidAt ? formatDateTime(detail.data.paidAt) : "—"}</Def>
+            <Def label="Verified at">
+              {detail.data.verifiedAt ? formatDateTime(detail.data.verifiedAt) : "—"}
+            </Def>
+            <Def label="Verification attempts">{String(detail.data.verificationAttemptCount ?? 0)}</Def>
+            <Def label="Settlement">
+              {detail.data.order.settlementBatch
+                ? `${statusLabel(detail.data.order.settlementBatch.status)} · ${detail.data.order.settlementBatch.id.slice(0, 10)}`
+                : statusLabel(detail.data.order.settlementStatus)}
+            </Def>
+            <Def label="Failure reason">{detail.data.failureReason ?? "—"}</Def>
+            <Def label="Proof document">
+              {detail.data.document ? (
+                <a
+                  href={detail.data.document.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-control text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+                >
+                  Open {detail.data.document.type}
+                </a>
+              ) : (
+                "—"
+              )}
+            </Def>
+          </dl>
+        ) : null}
+      </Dialog>
     </div>
   );
 };
-
-const Detail = ({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) => (
-  <div><p className="text-xs uppercase tracking-wide text-ink-400">{label}</p><p className={mono ? "mt-1 break-all font-mono text-xs" : "mt-1 break-words"}>{value}</p></div>
-);

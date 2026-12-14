@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Inbox } from "lucide-react";
 import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import {
@@ -11,25 +12,91 @@ import {
   fetchSettlementBatch,
   fetchSettlementBatches,
   fetchSettlementStats,
+  type SettlementBatch,
 } from "@/api/settlements";
 import { useAuth } from "@/auth/store";
-import { Badge, Button, Card, EmptyState, ErrorState, PageHeader, Pagination, Select, Spinner, StatCard, statusTone } from "@/components/ui";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import {
+  Button,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Field,
+  IconButton,
+  PageHeader,
+  Pagination,
+  SearchInput,
+  Select,
+  Skeleton,
+  StatusChip,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TableSkeleton,
+} from "@/components/primitives";
+import { cn } from "@/lib/cn";
+import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
+import { statusLabel } from "@/lib/status";
+
+const PAGE_SIZE = 20;
+
+/** The settlement service reports naira only; batches carry no currency field. */
+const CURRENCY = "NGN";
+
+const Stat = ({ label, value, hint }: { label: string; value: string | number; hint?: string }) => (
+  <Card className="p-4">
+    <p className="text-xs text-ui-muted">{label}</p>
+    <p className="mt-1 text-lg font-semibold tabular-nums text-ui-text">{value}</p>
+    {hint ? <p className="mt-0.5 text-xs text-ui-muted">{hint}</p> : null}
+  </Card>
+);
 
 export const Settlements = () => {
   const user = useAuth((state) => state.user);
   const queryClient = useQueryClient();
-  const [page, setPage] = useState(1);
-  const [storeId, setStoreId] = useState("");
-  const [status, setStatus] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const store = searchParams.get("store") ?? "";
+  const status = searchParams.get("status") ?? "";
+  const page = Math.max(1, Number(searchParams.get("page") ?? 1) || 1);
+  const selected = searchParams.get("batch");
+
   const [checked, setChecked] = useState<string[]>([]);
+  const [approving, setApproving] = useState<SettlementBatch | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+
+  const setParams = (changes: Record<string, string | null>) => {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        for (const [key, value] of Object.entries(changes)) {
+          if (!value) next.delete(key);
+          else next.set(key, value);
+        }
+        if (!("page" in changes)) next.delete("page");
+        return next;
+      },
+      { replace: true },
+    );
+  };
 
   const stats = useQuery({ queryKey: ["settlements", "stats"], queryFn: fetchSettlementStats });
   const pending = useQuery({ queryKey: ["settlements", "pending"], queryFn: fetchPendingSettlements });
   const batches = useQuery({
-    queryKey: ["settlements", "list", page, storeId, status],
-    queryFn: () => fetchSettlementBatches({ page, limit: 20, storeId: storeId.trim() || undefined, status: status || undefined }),
+    queryKey: ["settlements", "list", page, store, status],
+    queryFn: () =>
+      fetchSettlementBatches({
+        page,
+        limit: PAGE_SIZE,
+        storeId: store || undefined,
+        status: status || undefined,
+      }),
+    placeholderData: keepPreviousData,
   });
   const detail = useQuery({
     queryKey: ["settlement", selected],
@@ -37,55 +104,369 @@ export const Settlements = () => {
     enabled: Boolean(selected),
   });
 
+  const approvedBy = user?.email ?? user?.id ?? "admin";
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["settlements"] });
     setChecked([]);
   };
+
   const approve = useMutation({
-    mutationFn: (batchId: string) => approveSettlementBatch(batchId, user?.email ?? user?.id ?? "admin"),
-    onSuccess: () => { toast.success("Settlement approved"); refresh(); },
+    mutationFn: (batchId: string) => approveSettlementBatch(batchId, approvedBy),
+    onSuccess: () => {
+      toast.success("Settlement approved");
+      refresh();
+    },
     onError: (error) => toast.error(errorMessage(error)),
   });
+
   const bulk = useMutation({
-    mutationFn: () => bulkApproveSettlements(checked, user?.email ?? user?.id ?? "admin"),
-    onSuccess: (result) => { toast.success(`${result.length} batch${result.length === 1 ? "" : "es"} approved`); refresh(); },
+    mutationFn: () => bulkApproveSettlements(checked, approvedBy),
+    onSuccess: (result) => {
+      toast.success(`${result.length} batch${result.length === 1 ? "" : "es"} approved`);
+      refresh();
+    },
     onError: (error) => toast.error(errorMessage(error)),
   });
+
+  const pendingRows = pending.data ?? [];
+  const batchRows = batches.data?.batches ?? [];
+  const allChecked = pendingRows.length > 0 && checked.length === pendingRows.length;
+  const bulkTotal = pendingRows
+    .filter((batch) => checked.includes(batch.id))
+    .reduce((sum, batch) => sum + batch.totalPaidOut, 0);
+
+  const toggleAll = (next: boolean) => setChecked(next ? pendingRows.map((batch) => batch.id) : []);
 
   return (
-    <div>
-      <PageHeader title="Settlements" description="Review paid-out batches, approve them, and export the order-level CSV." />
+    <div className="space-y-4 pb-8">
+      <PageHeader
+        title="Settlements"
+        description="Approve payouts to stores, then export the order-level CSV for the accounts team."
+      />
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Pending batches" value={stats.data?.pendingCount ?? "—"} />
-        <StatCard label="Pending amount" value={stats.data ? formatMoney(stats.data.totalPendingAmount, "NGN") : "—"} />
-        <StatCard label="Completed batches" value={stats.data?.completedCount ?? "—"} />
-        <StatCard label="Completed amount" value={stats.data ? formatMoney(stats.data.totalCompletedAmount, "NGN") : "—"} />
+        {stats.isPending ? (
+          Array.from({ length: 4 }).map((_, index) => (
+            <Card key={index} className="p-4">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="mt-2 h-6 w-32" />
+            </Card>
+          ))
+        ) : stats.isError ? (
+          <Card className="p-4 sm:col-span-2 xl:col-span-4">
+            <ErrorState message={errorMessage(stats.error)} onRetry={() => void stats.refetch()} />
+          </Card>
+        ) : (
+          <>
+            <Stat label="Pending batches" value={formatNumber(stats.data?.pendingCount ?? 0)} />
+            <Stat
+              label="Pending amount"
+              value={formatMoney(stats.data?.totalPendingAmount ?? 0, CURRENCY)}
+            />
+            <Stat label="Completed batches" value={formatNumber(stats.data?.completedCount ?? 0)} />
+            <Stat
+              label="Completed amount"
+              value={formatMoney(stats.data?.totalCompletedAmount ?? 0, CURRENCY)}
+            />
+          </>
+        )}
       </div>
 
-      <Card className="mt-4 overflow-hidden">
-        <div className="flex flex-wrap items-center gap-3 border-b border-ink-100 px-5 py-3">
-          <h2 className="text-sm font-semibold text-ink-900">Pending</h2>
-          <span className="text-xs text-ink-400">{pending.data?.length ?? 0} batches</span>
-          <div className="ml-auto flex gap-2">
-            <Button variant="secondary" disabled={checked.length === 0} loading={bulk.isPending} onClick={() => { if (window.confirm(`Approve ${checked.length} selected batches?`)) bulk.mutate(); }}>Bulk approve ({checked.length})</Button>
+      <Card>
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ui-border px-5 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-ui-text">Waiting for approval</h2>
+            <p className="mt-0.5 text-xs text-ui-muted">
+              {pendingRows.length} {pendingRows.length === 1 ? "batch" : "batches"}, oldest first.
+            </p>
           </div>
-        </div>
-        {pending.isPending ? <Spinner /> : pending.isError ? <ErrorState message={errorMessage(pending.error)} onRetry={() => void pending.refetch()} /> : (pending.data?.length ?? 0) === 0 ? <EmptyState title="No pending settlements" description="Every batch has been approved." /> : (
-          <div className="overflow-x-auto"><table className="min-w-full"><thead className="bg-ink-50"><tr><th className="th"><input type="checkbox" aria-label="Select all pending" checked={checked.length === (pending.data?.length ?? 0) && checked.length > 0} onChange={(event) => setChecked(event.target.checked ? (pending.data ?? []).map((batch) => batch.id) : [])} /></th><th className="th">Batch</th><th className="th">Store</th><th className="th">Paid out</th><th className="th">Fee</th><th className="th">Created</th><th className="th text-right">Actions</th></tr></thead><tbody className="divide-y divide-ink-100">{pending.data?.map((batch) => (<tr key={batch.id}><td className="td"><input type="checkbox" aria-label={`Select ${batch.id}`} checked={checked.includes(batch.id)} onChange={(event) => setChecked((current) => event.target.checked ? [...current, batch.id] : current.filter((id) => id !== batch.id))} /></td><td className="td font-mono text-xs">{batch.id.slice(0, 10)}</td><td className="td font-mono text-xs">{batch.storeId.slice(0, 12)}</td><td className="td">{formatMoney(batch.totalPaidOut, "NGN")}</td><td className="td">{formatMoney(batch.feeCollected, "NGN")}</td><td className="td text-sm">{formatDateTime(batch.createdAt)}</td><td className="td text-right"><Button variant="secondary" loading={approve.isPending} onClick={() => { if (window.confirm(`Approve ${batch.id.slice(0, 8)}?`)) approve.mutate(batch.id); }}>Approve</Button></td></tr>))}</tbody></table></div>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={checked.length === 0}
+            onClick={() => setBulkOpen(true)}
+          >
+            Approve selected{checked.length > 0 ? ` (${checked.length})` : ""}
+          </Button>
+        </header>
+
+        {pending.isPending ? (
+          <TableSkeleton rows={4} cols={6} />
+        ) : pending.isError ? (
+          <ErrorState message={errorMessage(pending.error)} onRetry={() => void pending.refetch()} />
+        ) : pendingRows.length === 0 ? (
+          <EmptyState
+            icon={Inbox}
+            title="Nothing to approve"
+            description="Every batch has been approved."
+          />
+        ) : (
+          <Table minWidth="860px">
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell className="w-10">
+                  <Checkbox
+                    aria-label="Select all pending batches"
+                    checked={allChecked}
+                    onChange={(event) => toggleAll(event.target.checked)}
+                  />
+                </TableHeaderCell>
+                <TableHeaderCell>Batch</TableHeaderCell>
+                <TableHeaderCell>Store</TableHeaderCell>
+                <TableHeaderCell align="right">Paid out</TableHeaderCell>
+                <TableHeaderCell align="right">Fee</TableHeaderCell>
+                <TableHeaderCell>Created</TableHeaderCell>
+                <TableHeaderCell align="right">
+                  <span className="sr-only">Actions</span>
+                </TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {pendingRows.map((batch) => (
+                <TableRow key={batch.id} selected={checked.includes(batch.id)}>
+                  <TableCell>
+                    <Checkbox
+                      aria-label={`Select batch ${batch.id.slice(0, 8)}`}
+                      checked={checked.includes(batch.id)}
+                      onChange={(event) =>
+                        setChecked((current) =>
+                          event.target.checked
+                            ? [...current, batch.id]
+                            : current.filter((id) => id !== batch.id),
+                        )
+                      }
+                    />
+                  </TableCell>
+                  <TableCell mono>{batch.id.slice(0, 10)}</TableCell>
+                  <TableCell>
+                    <Link
+                      to={`/merchants/${batch.storeId}`}
+                      className="rounded-control font-mono text-xs text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+                    >
+                      {batch.storeId.slice(0, 10)}
+                    </Link>
+                  </TableCell>
+                  <TableCell align="right">{formatMoney(batch.totalPaidOut, CURRENCY)}</TableCell>
+                  <TableCell align="right">{formatMoney(batch.feeCollected, CURRENCY)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-sm text-ui-muted">
+                    {formatDateTime(batch.createdAt)}
+                  </TableCell>
+                  <TableCell align="right">
+                    <Button variant="secondary" size="sm" onClick={() => setApproving(batch)}>
+                      Approve
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </Card>
 
-      <Card className="mt-4 overflow-hidden">
-        <div className="flex flex-wrap items-center gap-3 border-b border-ink-100 px-5 py-3"><h2 className="text-sm font-semibold text-ink-900">All batches</h2><input className="input ml-auto w-56" placeholder="Store id" value={storeId} onChange={(event) => { setStoreId(event.target.value); setPage(1); }} /><Select className="w-40" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">Any status</option><option value="PENDING">Pending</option><option value="COMPLETED">Completed</option><option value="FAILED">Failed</option></Select></div>
-        {batches.isPending ? <Spinner /> : batches.isError ? <ErrorState message={errorMessage(batches.error)} onRetry={() => void batches.refetch()} /> : (batches.data?.batches.length ?? 0) === 0 ? <EmptyState title="No batches" description="No settlement batch matches these filters." /> : (
-          <div className="overflow-x-auto"><table className="min-w-full"><thead className="bg-ink-50"><tr><th className="th">Batch</th><th className="th">Store</th><th className="th">Status</th><th className="th">Paid out</th><th className="th">Created</th><th className="th text-right">Actions</th></tr></thead><tbody className="divide-y divide-ink-100">{batches.data?.batches.map((batch) => (<tr key={batch.id}><td className="td font-mono text-xs">{batch.id.slice(0, 10)}</td><td className="td font-mono text-xs">{batch.storeId.slice(0, 12)}</td><td className="td"><Badge tone={statusTone(batch.status)}>{batch.status}</Badge></td><td className="td">{formatMoney(batch.totalPaidOut, "NGN")}</td><td className="td text-sm">{formatDateTime(batch.createdAt)}</td><td className="td text-right"><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => setSelected(batch.id)}>View</Button><Button variant="ghost" title="Download CSV" onClick={() => void downloadSettlementCsv(batch.id).catch((error) => toast.error(errorMessage(error)))}><Download className="h-4 w-4" /></Button></div></td></tr>))}</tbody></table></div>
+      <Card>
+        <header className="flex flex-wrap items-end justify-between gap-3 border-b border-ui-border px-5 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-ui-text">All batches</h2>
+            <p className="mt-0.5 text-xs text-ui-muted">Newest first, every status.</p>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Store id">
+              <SearchInput
+                label="Filter batches by store id"
+                placeholder="Any store"
+                value={store}
+                onCommit={(next) => setParams({ store: next || null })}
+              />
+            </Field>
+            <Field label="Status">
+              <Select value={status} onChange={(event) => setParams({ status: event.target.value || null })}>
+                <option value="">Any status</option>
+                <option value="PENDING">Pending</option>
+                <option value="APPROVED">Approved</option>
+                <option value="COMPLETED">Completed</option>
+                <option value="FAILED">Failed</option>
+              </Select>
+            </Field>
+          </div>
+        </header>
+
+        {batches.isPending ? (
+          <TableSkeleton rows={6} cols={6} />
+        ) : batches.isError ? (
+          <ErrorState message={errorMessage(batches.error)} onRetry={() => void batches.refetch()} />
+        ) : batchRows.length === 0 ? (
+          <EmptyState
+            title={store || status ? "No batches matched" : "No batches yet"}
+            description={
+              store || status
+                ? "Try another store id, or choose any status."
+                : "Batches appear here once orders are grouped for payout."
+            }
+            action={
+              store || status ? (
+                <Button variant="secondary" size="sm" onClick={() => setSearchParams(new URLSearchParams(), { replace: true })}>
+                  Clear filters
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className={cn("transition-opacity", batches.isPlaceholderData && "opacity-60")}>
+            <Table minWidth="940px">
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>Batch</TableHeaderCell>
+                  <TableHeaderCell>Store</TableHeaderCell>
+                  <TableHeaderCell align="right">Paid out</TableHeaderCell>
+                  <TableHeaderCell align="right">Fee</TableHeaderCell>
+                  <TableHeaderCell>Status</TableHeaderCell>
+                  <TableHeaderCell>Created</TableHeaderCell>
+                  <TableHeaderCell align="right">
+                    <span className="sr-only">Actions</span>
+                  </TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {batchRows.map((batch) => (
+                  <TableRow key={batch.id}>
+                    <TableCell mono>{batch.id.slice(0, 10)}</TableCell>
+                    <TableCell>
+                      <Link
+                        to={`/merchants/${batch.storeId}`}
+                        className="rounded-control font-mono text-xs text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+                      >
+                        {batch.storeId.slice(0, 10)}
+                      </Link>
+                    </TableCell>
+                    <TableCell align="right">{formatMoney(batch.totalPaidOut, CURRENCY)}</TableCell>
+                    <TableCell align="right">{formatMoney(batch.feeCollected, CURRENCY)}</TableCell>
+                    <TableCell>
+                      <StatusChip status={batch.status} />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-sm text-ui-muted">
+                      {formatDateTime(batch.createdAt)}
+                    </TableCell>
+                    <TableCell align="right">
+                      <span className="inline-flex items-center gap-2">
+                        <Button variant="secondary" size="sm" onClick={() => setParams({ batch: batch.id })}>
+                          View
+                        </Button>
+                        <IconButton
+                          label={`Download CSV for batch ${batch.id.slice(0, 8)}`}
+                          icon={Download}
+                          size="sm"
+                          variant="secondary"
+                          onClick={() =>
+                            void downloadSettlementCsv(batch.id).catch((error) =>
+                              toast.error(errorMessage(error)),
+                            )
+                          }
+                        />
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
         )}
-        {batches.data?.pagination ? <Pagination page={batches.data.pagination.currentPage} totalPages={batches.data.pagination.totalPages} total={batches.data.pagination.total} onChange={setPage} /> : null}
+
+        {batches.data?.pagination && batchRows.length > 0 ? (
+          <Pagination
+            label="Batches"
+            page={batches.data.pagination.currentPage}
+            totalPages={batches.data.pagination.totalPages}
+            total={batches.data.pagination.total}
+            limit={PAGE_SIZE}
+            onChange={(next) => setParams({ page: String(next) })}
+          />
+        ) : null}
       </Card>
 
-      {selected ? (
-        <Card className="mt-4 overflow-hidden"><div className="flex items-center justify-between border-b border-ink-100 px-5 py-3"><h2 className="text-sm font-semibold text-ink-900">Batch {selected.slice(0, 10)}</h2><Button variant="ghost" onClick={() => setSelected(null)}>Close</Button></div>{detail.isPending ? <Spinner /> : detail.isError ? <ErrorState message={errorMessage(detail.error)} onRetry={() => void detail.refetch()} /> : (detail.data?.orders?.length ?? 0) === 0 ? <EmptyState title="No orders in this batch" /> : <div className="overflow-x-auto"><table className="min-w-full"><thead className="bg-ink-50"><tr><th className="th">Order</th><th className="th">Customer</th><th className="th">Total</th><th className="th">Fee</th><th className="th">Net</th><th className="th">Settled</th></tr></thead><tbody className="divide-y divide-ink-100">{detail.data?.orders?.map((order) => (<tr key={order.id}><td className="td">#{order.id}</td><td className="td text-sm">{order.customer?.email ?? "—"}</td><td className="td">{formatMoney(order.grandTotal, "NGN")}</td><td className="td">{formatMoney(order.platformFee, "NGN")}</td><td className="td">{formatMoney(order.netAmount, "NGN")}</td><td className="td">{order.settled ? "Yes" : "No"}</td></tr>))}</tbody></table></div>}</Card>
-      ) : null}
+      <ConfirmDialog
+        open={Boolean(approving)}
+        title={approving ? `Approve batch ${approving.id.slice(0, 8)}?` : "Approve batch?"}
+        description={
+          approving
+            ? `This releases ${formatMoney(approving.totalPaidOut, CURRENCY)} to the store, minus the ${formatMoney(
+                approving.feeCollected,
+                CURRENCY,
+              )} platform fee. You cannot undo it.`
+            : ""
+        }
+        confirmLabel="Approve batch"
+        tone="default"
+        loading={approve.isPending}
+        onConfirm={() => {
+          if (approving) approve.mutate(approving.id, { onSuccess: () => setApproving(null) });
+        }}
+        onClose={() => setApproving(null)}
+      />
+
+      <ConfirmDialog
+        open={bulkOpen}
+        title={`Approve ${checked.length} ${checked.length === 1 ? "batch" : "batches"}?`}
+        description={`This releases ${formatMoney(bulkTotal, CURRENCY)} in total. You cannot undo it.`}
+        confirmLabel="Approve batches"
+        tone="default"
+        loading={bulk.isPending}
+        onConfirm={() => bulk.mutate(undefined, { onSuccess: () => setBulkOpen(false) })}
+        onClose={() => setBulkOpen(false)}
+      />
+
+      <Dialog
+        open={Boolean(selected)}
+        onClose={() => setParams({ batch: null })}
+        title={selected ? `Batch ${selected.slice(0, 10)}` : "Batch"}
+        description={
+          detail.data
+            ? `${detail.data.orders?.length ?? 0} orders · ${formatMoney(detail.data.totalPaidOut, CURRENCY)} paid out`
+            : undefined
+        }
+        size="lg"
+      >
+        {detail.isPending ? (
+          <TableSkeleton rows={4} cols={5} />
+        ) : detail.isError ? (
+          <ErrorState message={errorMessage(detail.error)} onRetry={() => void detail.refetch()} />
+        ) : (detail.data?.orders?.length ?? 0) === 0 ? (
+          <EmptyState title="No orders in this batch" description="This batch has no order rows." />
+        ) : (
+          <>
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-ui-border text-xs text-ui-muted">
+                  <th scope="col" className="py-2 pr-3 font-medium">Order</th>
+                  <th scope="col" className="py-2 pr-3 font-medium">Customer</th>
+                  <th scope="col" className="py-2 pr-3 text-right font-medium">Total</th>
+                  <th scope="col" className="py-2 pr-3 text-right font-medium">Fee</th>
+                  <th scope="col" className="py-2 text-right font-medium">Net</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ui-border">
+                {detail.data?.orders?.map((order) => (
+                  <tr key={order.id}>
+                    <td className="py-2 pr-3 tabular-nums">#{order.id}</td>
+                    <td className="max-w-40 truncate py-2 pr-3 text-ui-muted">
+                      {order.customer?.email ?? order.customer?.name ?? "—"}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums">
+                      {formatMoney(order.grandTotal, CURRENCY)}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums">
+                      {formatMoney(order.platformFee, CURRENCY)}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">{formatMoney(order.netAmount, CURRENCY)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-4 border-t border-ui-border pt-3 text-xs text-ui-muted">
+              {detail.data ? `${statusLabel(detail.data.status)} · created ${formatDateTime(detail.data.createdAt)}` : null}
+            </p>
+          </>
+        )}
+      </Dialog>
     </div>
   );
 };

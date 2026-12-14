@@ -32,6 +32,31 @@ export interface AdminPayment {
   };
 }
 
+/** Payment methods the order service documents. */
+export const PAYMENT_METHODS = [
+  { value: "PAYSTACK", label: "Paystack" },
+  { value: "BANK_TRANSFER", label: "Bank transfer" },
+  { value: "FLUTTERWAVE", label: "Flutterwave" },
+  { value: "CREDIT_CARD", label: "Card" },
+  { value: "CASH_ON_DELIVERY", label: "Cash on delivery" },
+  { value: "COR", label: "COR" },
+  { value: "PAYPAL", label: "PayPal" },
+  { value: "GREEP", label: "Greep" },
+] as const;
+
+/** Every payment status the API can return. */
+export const PAYMENT_STATUSES = [
+  "PAID",
+  "PARTIALLY_PAID",
+  "PENDING_PAYMENT",
+  "AUTHORIZED",
+  "REFUNDED",
+  "PARTIALLY_REFUNDED",
+  "FAILED",
+  "VOIDED",
+  "UNPAID",
+] as const;
+
 export const fetchAdminPayments = async (params: {
   page?: number;
   limit?: number;

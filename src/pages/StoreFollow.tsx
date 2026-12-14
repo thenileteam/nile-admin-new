@@ -7,7 +7,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronRight, Copy, RefreshCw } from "lucide-react";
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { listAuthEvents, listSessions, revokeSession } from "@/api/admins";
@@ -18,6 +18,7 @@ import { fetchAdminOrders, orderRef } from "@/api/ops";
 import { fetchAdminPayments } from "@/api/payments";
 import { approveSettlementBatch, fetchSettlementBatches } from "@/api/settlements";
 import { useAuth } from "@/auth/store";
+import * as DS from "@/components/primitives";
 import {
   Badge,
   Button,
@@ -26,7 +27,6 @@ import {
   ErrorState,
   TableSkeleton,
   statusTone,
-  type Tone,
 } from "@/components/ui";
 import {
   ACTIVITY_FILTERS,
@@ -36,6 +36,7 @@ import {
   type ActivityType,
 } from "@/lib/activity";
 import { cn } from "@/lib/cn";
+import type { StatusTone } from "@/lib/status";
 import {
   formatDate,
   formatDateTime,
@@ -124,6 +125,9 @@ export const StoreFollow = () => {
     queryFn: () => fetchStoreFollow(storeId),
     enabled: Boolean(storeId),
   });
+
+
+
 
   const ownerId = follow.data?.ownerId;
   const staffEmails = (follow.data?.staff ?? []).map((member) => member.email).filter(Boolean);
@@ -222,7 +226,6 @@ export const StoreFollow = () => {
       </Card>
     );
   }
-
   const currency = data.store.currency ?? "NGN";
   const items = activity.data?.pages.flatMap((p) => p.items) ?? [];
   const groups = groupActivityByDay(items);
@@ -230,7 +233,7 @@ export const StoreFollow = () => {
   const ownerSession = sessions.data?.sessions.find((session) => session.userId === data.ownerId);
   const subscription = data.subscription;
   const planWindow = planProgress(subscription?.startDate, subscription?.endDate);
-  const planTone: Tone = !planWindow
+  const planTone: StatusTone = !planWindow
     ? "neutral"
     : planWindow.daysLeft <= 0
       ? "danger"
@@ -248,37 +251,24 @@ export const StoreFollow = () => {
     go("Activity");
   };
 
-  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = TABS.indexOf(tab);
-    let next: number;
-    if (event.key === "ArrowRight") next = (index + 1) % TABS.length;
-    else if (event.key === "ArrowLeft") next = (index - 1 + TABS.length) % TABS.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = TABS.length - 1;
-    else return;
-    event.preventDefault();
-    go(TABS[next]);
-    document.getElementById(`tab-${tabSlug(TABS[next])}`)?.focus();
-  };
-
   return (
     <div className="space-y-6 pb-12">
       {/* ------------------------------ Header ------------------------------ */}
       <header className="space-y-4">
-        <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-[13px] text-ink-500">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-ui-muted">
           <Link
             to="/merchants"
-            className={cn("rounded font-medium text-ink-600 transition-colors hover:text-brand-700", focusRing)}
+            className="rounded-control font-medium text-ui-muted transition-colors hover:text-ui-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
           >
             Merchants
           </Link>
-          <ChevronRight className="h-3 w-3 text-ink-300" aria-hidden />
-          <span className="truncate text-ink-500">{data.store.name}</span>
+          <ChevronRight className="h-4 w-4 text-ui-border" aria-hidden />
+          <span className="truncate text-ui-text">{data.store.name}</span>
         </nav>
 
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <div className="flex min-w-0 items-center gap-3.5">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-ink-200 bg-white text-sm font-semibold text-ink-600">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-card border border-ui-border bg-ui-surface text-sm font-semibold text-ui-muted">
               {data.store.logo ? (
                 <img src={data.store.logo} alt="" className="h-full w-full object-cover" />
               ) : (
@@ -286,17 +276,17 @@ export const StoreFollow = () => {
               )}
             </span>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h1 className="truncate text-xl font-semibold tracking-tight text-ink-900">{data.store.name}</h1>
-                <Badge tone={statusTone(data.store.status)}>{humanize(data.store.status)}</Badge>
-                <Badge tone={statusTone(data.store.approval)}>{humanize(data.store.approval)}</Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-page font-semibold text-ui-text">{data.store.name}</h1>
+                <DS.StatusChip status={data.store.status} />
+                <DS.StatusChip status={data.store.approval} />
               </div>
-              <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-ink-500">
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ui-muted">
                 <a
                   href={storeHref(data.store.storeUrl)}
                   target="_blank"
                   rel="noreferrer"
-                  className={cn("rounded text-ink-700 hover:text-brand-700 hover:underline", focusRing)}
+                  className="truncate rounded-control text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
                 >
                   {data.store.storeUrl}
                 </a>
@@ -310,114 +300,78 @@ export const StoreFollow = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
+          <div className="flex flex-wrap items-center gap-2">
+            <DS.IconButton
+              label="Refresh store details"
+              icon={RefreshCw}
+              loading={follow.isFetching}
               onClick={() => void follow.refetch()}
-              disabled={follow.isFetching}
-              aria-label="Refresh"
-              title="Refresh"
-              className={cn("btn-secondary px-2.5", focusRing)}
+            />
+            <a
+              href={storeHref(data.store.storeUrl)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-8 items-center gap-2 rounded-control border border-ui-border bg-ui-surface px-3 text-sm font-medium text-ui-text transition-colors hover:bg-ui-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
             >
-              <RefreshCw className={cn("h-4 w-4", follow.isFetching && "animate-spin")} aria-hidden />
-            </button>
-            <a href={storeHref(data.store.storeUrl)} target="_blank" rel="noreferrer" className={cn("btn-secondary", focusRing)}>
               View storefront
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden />
+              <ArrowUpRight className="h-4 w-4" aria-hidden />
             </a>
-            <Button
-              onClick={() => setUpgradeOpen(true)}
-              disabled={!isSuperAdmin}
-              title={isSuperAdmin ? undefined : SUPERADMIN_ONLY}
-            >
-              {planActionLabel}
-            </Button>
+            {isSuperAdmin ? <DS.Button onClick={() => setUpgradeOpen(true)}>{planActionLabel}</DS.Button> : null}
           </div>
         </div>
 
-        <Card className="overflow-hidden">
-          <div className="grid grid-cols-2 gap-px bg-ink-100 sm:grid-cols-4">
-            <Metric label="Orders" value={data.counts.orders} onClick={() => go("Orders")} />
-            <Metric label="Products" value={data.counts.products} />
-            <Metric label="Staff" value={data.counts.staff} onClick={() => go("Staff")} />
-            <Metric label="Support tickets" value={data.counts.tickets} onClick={openSupport} />
-          </div>
-        </Card>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <CountTile label="Orders" value={data.counts.orders} onClick={() => go("Orders")} />
+          <CountTile label="Products" value={data.counts.products} />
+          <CountTile label="Staff" value={data.counts.staff} onClick={() => go("Staff")} />
+          <CountTile label="Support tickets" value={data.counts.tickets} onClick={openSupport} />
+        </div>
       </header>
 
       {/* ------------------------------- Tabs ------------------------------- */}
-      <div className="sticky top-0 z-20 -mx-1 bg-ink-50 px-1 pt-1">
-        <div
-          role="tablist"
-          aria-label="Merchant sections"
-          onKeyDown={onTabKeyDown}
-          className="flex gap-6 overflow-x-auto border-b border-ink-200"
-        >
-          {TABS.map((name) => {
-            const active = tab === name;
-            const count = tabCounts[name];
-            return (
-              <button
-                key={name}
-                id={`tab-${tabSlug(name)}`}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                aria-controls="merchant-panel"
-                tabIndex={active ? 0 : -1}
-                onClick={() => go(name)}
-                className={cn(
-                  "relative shrink-0 whitespace-nowrap pb-2.5 pt-1.5 text-sm font-medium transition-colors",
-                  focusRing,
-                  active ? "text-ink-900" : "text-ink-500 hover:text-ink-800",
-                )}
-              >
-                {name}
-                {count !== undefined ? (
-                  <span className="ml-1.5 text-xs font-normal tabular-nums text-ink-400">{formatNumber(count)}</span>
-                ) : null}
-                {active ? (
-                  <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-t bg-brand-600" aria-hidden />
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
+      <div className="sticky top-0 z-20 -mx-1 bg-ui-bg px-1 pt-1">
+        <DS.Tabs
+          label="Merchant sections"
+          panelId="merchant-panel"
+          value={tabSlug(tab)}
+          onChange={(slug) => go(tabFromSlug(slug))}
+          items={TABS.map((name) => ({ value: tabSlug(name), label: name, count: tabCounts[name] }))}
+        />
       </div>
-
       {/* ------------------------------ Panels ------------------------------ */}
       <div id="merchant-panel" role="tabpanel" aria-labelledby={`tab-${tabSlug(tab)}`}>
         {tab === "Overview" ? (
-          <div className="grid gap-6 xl:grid-cols-3">
-            <div className="space-y-6 xl:col-span-2">
-              <Panel
+          <div className="grid gap-4 xl:grid-cols-3">
+            <div className="space-y-4 xl:col-span-2">
+              <DS.Panel
                 title="Subscription"
+                description={subscription ? "Plan and period for this merchant." : undefined}
                 action={
                   planWindow ? (
-                    <Badge tone={planTone}>
+                    <DS.StatusChip tone={planTone} dot={false}>
                       {planWindow.daysLeft > 0 ? `${plural(planWindow.daysLeft, "day")} left` : "Expired"}
-                    </Badge>
+                    </DS.StatusChip>
                   ) : null
                 }
               >
                 {subscription ? (
-                  <div className="px-5 py-4">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-base font-semibold text-ink-900">
+                  <div className="space-y-4 px-5 py-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-base font-semibold text-ui-text">
                           {subscription.planName ?? "Unnamed plan"}
                         </span>
-                        <Badge tone={statusTone(subscription.status)}>{humanize(subscription.status)}</Badge>
+                        <DS.StatusChip status={subscription.status} />
                       </div>
-                      <p className="text-sm tabular-nums text-ink-900">
+                      <p className="text-sm tabular-nums text-ui-text">
                         {formatMoney(subscription.amount, currency)}
-                        <span className="text-ink-500"> / period</span>
+                        <span className="text-ui-muted"> / period</span>
                       </p>
                     </div>
 
                     {planWindow?.pct != null ? (
                       <div
-                        className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-ink-100"
+                        className="h-2 w-full overflow-hidden rounded-full bg-ui-bg"
                         role="progressbar"
                         aria-label="Plan period elapsed"
                         aria-valuenow={Math.round(planWindow.pct)}
@@ -427,162 +381,187 @@ export const StoreFollow = () => {
                         <div
                           className={cn(
                             "h-full rounded-full transition-[width] duration-500",
-                            planTone === "danger" ? "bg-red-500" : planTone === "warning" ? "bg-amber-500" : "bg-brand-500",
+                            planTone === "danger"
+                              ? "bg-ui-danger"
+                              : planTone === "warning"
+                                ? "bg-ui-warning"
+                                : "bg-ui-action",
                           )}
                           style={{ width: `${planWindow.pct}%` }}
                         />
                       </div>
                     ) : null}
 
-                    <div className="mt-2 flex justify-between text-xs text-ink-500">
+                    <div className="flex justify-between text-xs text-ui-muted">
                       <span>Started {formatDate(subscription.startDate)}</span>
                       <span>Ends {formatDate(subscription.endDate)}</span>
                     </div>
 
                     {planWindow && planWindow.daysLeft <= 7 ? (
-                      <p
-                        className={cn(
-                          "mt-4 rounded-md border px-3 py-2 text-xs",
-                          planWindow.daysLeft <= 0
-                            ? "border-red-200 bg-red-50 text-red-800"
-                            : "border-amber-200 bg-amber-50 text-amber-900",
-                        )}
-                      >
+                      <DS.Banner tone={planWindow.daysLeft <= 0 ? "danger" : "warning"}>
                         {planWindow.daysLeft <= 0
                           ? "This plan period has ended. Issue a new period to bring the plan current."
                           : `Expires in ${plural(planWindow.daysLeft, "day")}. Renew or change the plan before it lapses.`}
-                      </p>
+                      </DS.Banner>
                     ) : null}
 
-                    <p className="mt-4 border-t border-ink-100 pt-3 text-xs text-ink-500">
+                    <p className="border-t border-ui-border pt-3 text-xs text-ui-muted">
                       {isSuperAdmin
                         ? "Plan changes apply immediately and notify the merchant by email."
                         : "Only a SUPERADMIN can change a merchant's plan."}
                     </p>
                   </div>
                 ) : (
-                  <div className="px-5 py-5">
-                    <p className="text-sm font-medium text-ink-900">No plan on record</p>
-                    <p className="mt-1 text-sm text-ink-500">
+                  <div className="space-y-3 px-5 py-5">
+                    <p className="text-sm font-medium text-ui-text">No plan on record</p>
+                    <p className="text-sm text-ui-muted">
                       Move this merchant onto Starter, Growth or Pro to apply that plan's catalogue and staff limits.
                     </p>
-                    <Button
-                      className="mt-4"
-                      onClick={() => setUpgradeOpen(true)}
-                      disabled={!isSuperAdmin}
-                      title={isSuperAdmin ? undefined : SUPERADMIN_ONLY}
-                    >
-                      Upgrade plan
-                    </Button>
+                    {isSuperAdmin ? (
+                      <DS.Button size="sm" variant="secondary" onClick={() => setUpgradeOpen(true)}>
+                        Upgrade plan
+                      </DS.Button>
+                    ) : null}
                   </div>
                 )}
-              </Panel>
+              </DS.Panel>
 
-              <Panel
-                title="Details"
-                action={<Badge tone="neutral">{currency}</Badge>}
-              >
-                <dl className="divide-y divide-ink-100">
-                  <Detail label="Contact email" value={data.store.email ?? "—"} />
-                  <Detail label="Category" value={data.store.category ?? "—"} />
-                  <Detail label="Country" value={data.store.country ?? "—"} />
-                  <Detail label="Design pages" value={formatNumber(data.counts.designs)} />
-                  <Detail
-                    label="Storefront"
-                    value={
-                      <span className="flex items-center gap-1.5">
-                        <a
-                          href={storeHref(data.store.storeUrl)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className={cn("truncate rounded text-brand-700 hover:underline", focusRing)}
-                        >
-                          {data.store.storeUrl}
-                        </a>
-                        <CopyButton value={storeHref(data.store.storeUrl)} label="Copy storefront URL" />
-                      </span>
-                    }
-                  />
-                  <Detail label="Store ID" value={<CopyableId value={data.store.id} label="Copy store ID" />} />
-                  <Detail label="Owner ID" value={<CopyableId value={data.ownerId} label="Copy owner ID" />} />
+              <DS.Panel title="Details" action={<span className="text-xs text-ui-muted">{currency}</span>}>
+                <dl className="divide-y divide-ui-border">
+                  <Fact label="Contact email">{data.store.email ?? "—"}</Fact>
+                  <Fact label="Category">{data.store.category ?? "—"}</Fact>
+                  <Fact label="Country">{data.store.country ?? "—"}</Fact>
+                  <Fact label="Design pages">{formatNumber(data.counts.designs)}</Fact>
+                  <Fact label="Storefront">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <a
+                        href={storeHref(data.store.storeUrl)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="truncate rounded-control text-ui-action hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent"
+                      >
+                        {data.store.storeUrl}
+                      </a>
+                      <CopyButton value={storeHref(data.store.storeUrl)} label="Copy storefront URL" />
+                    </span>
+                  </Fact>
+                  <Fact label="Store ID">
+                    <CopyableId value={data.store.id} label="Copy store ID" />
+                  </Fact>
+                  <Fact label="Owner ID">
+                    <CopyableId value={data.ownerId} label="Copy owner ID" />
+                  </Fact>
                 </dl>
-              </Panel>
+              </DS.Panel>
 
-              <Panel
+              <DS.Panel
                 title="Recent activity"
-                action={<LinkButton onClick={() => go("Activity")}>View all</LinkButton>}
+                description="The last five events on this store."
+                action={
+                  <DS.Button variant="secondary" size="sm" onClick={() => go("Activity")}>
+                    View all
+                  </DS.Button>
+                }
               >
                 {activity.isPending ? (
-                  <TableSkeleton rows={4} cols={2} />
+                  <DS.TableSkeleton rows={4} cols={2} />
                 ) : activity.isError ? (
-                  <ErrorState message={errorMessage(activity.error)} onRetry={() => void activity.refetch()} />
+                  <DS.ErrorState message={errorMessage(activity.error)} onRetry={() => void activity.refetch()} />
                 ) : recent.length === 0 ? (
-                  <EmptyState title="Nothing recorded yet" description="Activity appears as the merchant works." />
+                  <DS.EmptyState title="Nothing recorded yet" description="Activity appears as the merchant works." />
                 ) : (
-                  <ul className="divide-y divide-ink-100">
+                  <ul className="divide-y divide-ui-border">
                     {recent.map((item) => (
-                      <ActivityRow key={item.id} item={item} />
+                      <li key={item.id} className="flex items-start justify-between gap-3 px-5 py-3">
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm text-ui-text">{item.title}</span>
+                          {item.detail ? (
+                            <span className="block truncate text-xs text-ui-muted">{item.detail}</span>
+                          ) : null}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap text-xs text-ui-muted">
+                          {formatRelative(item.at)}
+                        </span>
+                      </li>
                     ))}
                   </ul>
                 )}
-              </Panel>
+              </DS.Panel>
             </div>
 
-            <div className="space-y-6">
-              <Panel title="Owner access" action={<LinkButton onClick={() => go("Sessions")}>All sessions</LinkButton>}>
+            <div className="space-y-4">
+              <DS.Panel
+                title="Owner access"
+                description={ownerSession ? undefined : "No session on record."}
+                action={
+                  <DS.Button variant="secondary" size="sm" onClick={() => go("Sessions")}>
+                    All sessions
+                  </DS.Button>
+                }
+              >
                 {sessions.isPending ? (
-                  <TableSkeleton rows={2} cols={2} />
+                  <DS.TableSkeleton rows={2} cols={2} />
                 ) : ownerSession ? (
-                  <dl className="divide-y divide-ink-100">
-                    <Detail label="Device" value={ownerSession.device} />
-                    <Detail
-                      label="Status"
-                      value={
-                        <Badge tone={statusTone(ownerSession.status === "active" ? "ACTIVE" : ownerSession.status)}>
-                          {humanize(ownerSession.status)}
-                        </Badge>
-                      }
-                    />
-                    <Detail
-                      label="Last seen"
-                      value={
-                        <span title={formatDateTime(ownerSession.lastSeenAt ?? ownerSession.createdAt)}>
-                          {formatRelative(ownerSession.lastSeenAt ?? ownerSession.createdAt)}
-                        </span>
-                      }
-                    />
-                    <Detail label="Signed in" value={formatDateTime(ownerSession.createdAt)} />
-                    <Detail
-                      label="IP address"
-                      value={<span className="font-mono text-xs">{ownerSession.ip ?? "—"}</span>}
-                    />
+                  <dl className="divide-y divide-ui-border">
+                    <Fact label="Device">{ownerSession.device}</Fact>
+                    <Fact label="Status">
+                      <DS.StatusChip status={ownerSession.status === "active" ? "ACTIVE" : ownerSession.status} />
+                    </Fact>
+                    <Fact label="Last seen">
+                      <span title={formatDateTime(ownerSession.lastSeenAt ?? ownerSession.createdAt)}>
+                        {formatRelative(ownerSession.lastSeenAt ?? ownerSession.createdAt)}
+                      </span>
+                    </Fact>
+                    <Fact label="Signed in">{formatDateTime(ownerSession.createdAt)}</Fact>
+                    <Fact label="IP address">
+                      <span className="break-all font-mono text-xs">{ownerSession.ip ?? "—"}</span>
+                    </Fact>
                   </dl>
                 ) : (
                   <div className="px-5 py-5">
-                    <p className="text-sm font-medium text-ink-900">No session recorded</p>
-                    <p className="mt-1 text-xs text-ink-500">The owner hasn't signed in since sessions were tracked.</p>
+                    <p className="text-sm font-medium text-ui-text">No session recorded</p>
+                    <p className="mt-1 text-xs text-ui-muted">
+                      The owner has not signed in since sessions were tracked.
+                    </p>
                   </div>
                 )}
-              </Panel>
+              </DS.Panel>
 
-              <Panel
+              <DS.Panel
                 title="Staff"
-                action={data.staff.length > 0 ? <LinkButton onClick={() => go("Staff")}>View all</LinkButton> : null}
+                description={data.staff.length === 0 ? undefined : `${plural(data.staff.length, "member")}`}
+                action={
+                  data.staff.length > 0 ? (
+                    <DS.Button variant="secondary" size="sm" onClick={() => go("Staff")}>
+                      View all
+                    </DS.Button>
+                  ) : null
+                }
               >
                 {data.staff.length === 0 ? (
-                  <p className="px-5 py-5 text-sm text-ink-500">Only the owner works on this store.</p>
+                  <p className="px-5 py-5 text-sm text-ui-muted">Only the owner works on this store.</p>
                 ) : (
-                  <ul className="divide-y divide-ink-100">
+                  <ul className="divide-y divide-ui-border">
                     {data.staff.slice(0, 3).map((member) => (
-                      <StaffRow key={member.id} member={member} compact />
+                      <li key={member.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                        <span className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-card bg-ui-bg text-xs font-semibold text-ui-muted">
+                            {initials(member.name)}
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm text-ui-text">{member.name}</span>
+                            <span className="block truncate text-xs text-ui-muted">{member.email}</span>
+                          </span>
+                        </span>
+                        <DS.StatusChip status={member.status} />
+                      </li>
                     ))}
                   </ul>
                 )}
-              </Panel>
+              </DS.Panel>
             </div>
           </div>
         ) : null}
-
         {tab === "Orders" ? (
           <Panel
             title="Orders"
@@ -960,32 +939,47 @@ export const StoreFollow = () => {
 /* Building blocks                                                            */
 /* -------------------------------------------------------------------------- */
 
+/** A count that opens the tab holding it when it is a link. */
+const CountTile = ({ label, value, onClick }: { label: string; value: number; onClick?: () => void }) => {
+  const content = (
+    <>
+      <span className="text-xs text-ui-muted">{label}</span>
+      <span className="mt-1 block text-lg font-semibold tabular-nums text-ui-text">
+        {formatNumber(value)}
+      </span>
+    </>
+  );
+  const base = "rounded-panel border border-ui-border bg-ui-surface p-4 text-left shadow-panel";
+
+  return onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        base,
+        "transition-colors hover:bg-ui-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ui-accent",
+      )}
+    >
+      {content}
+    </button>
+  ) : (
+    <div className={base}>{content}</div>
+  );
+};
+
+/** One label and value row inside a definition list. */
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex flex-wrap items-baseline justify-between gap-2 px-5 py-3">
+    <dt className="text-xs text-ui-muted">{label}</dt>
+    <dd className="min-w-0 max-w-full text-right text-sm text-ui-text">{children}</dd>
+  </div>
+);
+
 const Dot = () => (
   <span aria-hidden className="text-ink-300">
     ·
   </span>
 );
-
-const Metric = ({ label, value, onClick }: { label: string; value: number; onClick?: () => void }) => {
-  const content = (
-    <>
-      <p className="text-xs text-ink-500">{label}</p>
-      <p className="mt-1 text-xl font-semibold tabular-nums tracking-tight text-ink-900">{formatNumber(value)}</p>
-    </>
-  );
-
-  if (!onClick) return <div className="bg-white px-5 py-3.5">{content}</div>;
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn("bg-white px-5 py-3.5 text-left transition-colors hover:bg-ink-50", focusRing)}
-    >
-      {content}
-    </button>
-  );
-};
 
 const Panel = ({
   title,
@@ -1010,29 +1004,11 @@ const Panel = ({
   </Card>
 );
 
-/** Label/value row. Labels sit in a fixed column so values align down the card. */
-const Detail = ({ label, value }: { label: string; value: ReactNode }) => (
-  <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-3 px-5 py-2.5">
-    <dt className="text-[13px] text-ink-500">{label}</dt>
-    <dd className="min-w-0 truncate text-[13px] text-ink-900">{value}</dd>
-  </div>
-);
-
 const CopyableId = ({ value, label }: { value: string; label: string }) => (
   <span className="flex items-center gap-1.5">
     <span className="truncate font-mono text-xs text-ink-700">{value}</span>
     <CopyButton value={value} label={label} />
   </span>
-);
-
-const LinkButton = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    className={cn("rounded text-xs font-medium text-brand-700 hover:underline", focusRing)}
-  >
-    {children}
-  </button>
 );
 
 /**

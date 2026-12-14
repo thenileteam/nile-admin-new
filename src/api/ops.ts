@@ -31,8 +31,12 @@ export const fetchAdminOrders = async (params: {
   status?: string;
   search?: string;
   storeId?: string;
+  customerId?: string;
   startDate?: string;
   endDate?: string;
+  /** Documented on the order service: createdAt, totalAmount or updatedAt. */
+  sortBy?: "createdAt" | "totalAmount" | "updatedAt";
+  sortOrder?: "asc" | "desc";
 }) => {
   const { data } = await api.get("/orders/orders/admin/all-orders", { params });
   const payload = unwrap<Record<string, unknown>>(data);
