@@ -143,7 +143,6 @@ export const Shell = () => {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Close the drawer on navigation.
@@ -167,22 +166,22 @@ export const Shell = () => {
         id="primary-navigation"
         header={
           <span className="flex items-center gap-2">
-            <span aria-hidden className="h-2 w-2 rounded-full bg-ui-leaf" />
-            <span className="text-base font-semibold text-white">Nile</span>
+            <span aria-hidden className="h-2 w-2 rounded-full bg-ui-action" />
+            <span className="text-base font-semibold text-ui-text">Nile</span>
             <span className="sr-only">admin console</span>
           </span>
         }
         footer={
-          <div className="flex items-center gap-3 rounded-card bg-white/5 p-2">
+          <div className="flex items-center gap-3 rounded-card border border-ui-border bg-ui-bg p-2">
             <span
               aria-hidden
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-ui-success-tint text-xs font-semibold text-ui-success"
             >
               {initials(name)}
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium leading-tight text-white">{name}</p>
-              <p className="truncate text-xs leading-tight text-white/60" title={user?.email}>
+              <p className="truncate text-sm font-medium leading-tight text-ui-text">{name}</p>
+              <p className="truncate text-xs leading-tight text-ui-muted" title={user?.email}>
                 {user?.email}
               </p>
             </div>
@@ -190,14 +189,14 @@ export const Shell = () => {
               label="Sign out"
               icon={LogOut}
               onClick={() => void signOut()}
-              className="text-white/60 hover:bg-white/10 hover:text-white focus-visible:ring-offset-ui-ink"
+              className="text-ui-muted hover:bg-ui-surface hover:text-ui-text focus-visible:ring-offset-ui-bg"
             />
           </div>
         }
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="z-10 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-ui-border bg-ui-surface px-4 sm:px-6">
+        <header className="z-10 mx-3 mt-3 flex h-14 shrink-0 items-center justify-between gap-3 rounded-panel border border-ui-action/25 bg-ui-surface px-4 shadow-card sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
             <IconButton
               label="Open navigation"
@@ -233,7 +232,7 @@ export const Shell = () => {
         <main
           id="main"
           tabIndex={-1}
-          className="flex-1 overflow-y-auto px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
+          className="flex-1 overflow-y-auto px-4 py-5 focus:outline-none sm:px-5 lg:px-6"
         >
           <div className="mx-auto w-full max-w-7xl">
             <Outlet />
